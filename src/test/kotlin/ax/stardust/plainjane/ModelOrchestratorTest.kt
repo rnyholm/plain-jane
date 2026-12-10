@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ModelOrchestratorTest {
@@ -41,6 +42,7 @@ class ModelOrchestratorTest {
         every { engineMock.removeBloat() } just runs
         every { engineMock.apiTitle } returns TestData.API_TITLE
         every { engineMock.apiVersion } returns TestData.API_VERSION
+        every { sanitizerMock.findObsoleteWrappers(any()) } returns emptySet()
         every { extrasGeneratorMock.generate(any(), any()) } just runs
     }
 
@@ -58,8 +60,8 @@ class ModelOrchestratorTest {
         every { engineMock.generatedJavaFiles } returns listOf(file1, file2)
 
         // simulate that both files were sanitized successfully
-        every { sanitizerMock.sanitize(file1) } returns JavaSanitizer.Result(code = "clean code 1", isSanitized = true)
-        every { sanitizerMock.sanitize(file2) } returns JavaSanitizer.Result(code = "clean code 2", isSanitized = true)
+        every { sanitizerMock.sanitize(file1, emptySet()) } returns JavaSanitizer.Result(code = "clean code 1", isSanitized = true)
+        every { sanitizerMock.sanitize(file2, emptySet()) } returns JavaSanitizer.Result(code = "clean code 2", isSanitized = true)
 
         // simulate header injection for both files
         every { headerInjectorMock.inject(code = "clean code 1", apiTitle = any(), apiVersion = any()) } returns "HEADER clean code 1"
@@ -110,8 +112,8 @@ class ModelOrchestratorTest {
         every { engineMock.generatedJavaFiles } returns listOf(validFile, brokenFile)
 
         // simulate 1 successful and 1 failed sanitization
-        every { sanitizerMock.sanitize(validFile) } returns JavaSanitizer.Result("clean valid", isSanitized = true)
-        every { sanitizerMock.sanitize(brokenFile) } returns JavaSanitizer.Result("raw broken", isSanitized = false)
+        every { sanitizerMock.sanitize(validFile, emptySet()) } returns JavaSanitizer.Result("clean valid", isSanitized = true)
+        every { sanitizerMock.sanitize(brokenFile, emptySet()) } returns JavaSanitizer.Result("raw broken", isSanitized = false)
 
         every { headerInjectorMock.inject("clean valid", any(), any()) } returns "HEADER clean valid"
         // no mock for headerInjector on brokenFile since it should not be called
@@ -167,11 +169,50 @@ class ModelOrchestratorTest {
         assertEquals(0, result.failedCount)
 
         // verify that neither sanitizer nor header injector were called since there were no files to process
-        verify(exactly = 0) { sanitizerMock.sanitize(any()) }
+        verify(exactly = 0) { sanitizerMock.sanitize(any(), any()) }
         verify(exactly = 0) { headerInjectorMock.inject(any(), any(), any()) }
 
         // verify that workspace initialization and engine cleanup were still performed even if there were no files to process
         verify(exactly = 1) { workspaceMock.initialize() }
         verify(exactly = 1) { engineMock.removeBloat() }
+    }
+
+    @Test
+    fun `should skip obsolete wrapper files and pass their names to sanitizer`(
+        @TempDir tempDir: File,
+    ) {
+        val sourceDir = File(tempDir, "source").apply { mkdirs() }
+        val destDir = File(tempDir, "destination").apply { mkdirs() }
+
+        val modelFile = File(sourceDir, "PaymentRequest.java").apply { writeText("raw model") }
+        val wrapperFile = File(sourceDir, "RequestedAmount.java").apply { writeText("raw obsolete wrapper") }
+        val obsoleteWrappers = setOf("RequestedAmount")
+
+        every { workspaceMock.packageDir } returns destDir
+        every { engineMock.generatedJavaFiles } returns listOf(modelFile, wrapperFile)
+        every { sanitizerMock.findObsoleteWrappers(listOf(modelFile, wrapperFile)) } returns obsoleteWrappers
+        every { sanitizerMock.sanitize(modelFile, obsoleteWrappers) } returns
+            JavaSanitizer.Result(code = "clean model", isSanitized = true)
+        every { headerInjectorMock.inject(code = "clean model", apiTitle = any(), apiVersion = any()) } returns "HEADER clean model"
+
+        val orchestrator =
+            ModelOrchestrator(
+                workspaceMock,
+                engineMock,
+                sanitizerMock,
+                headerInjectorMock,
+                extrasGeneratorMock,
+                logger,
+            )
+
+        val result = orchestrator.orchestrate()
+
+        assertEquals(1, result.totalCount)
+        assertEquals(1, result.sanitizedCount)
+        assertEquals(0, result.failedCount)
+
+        assertTrue(File(destDir, "PaymentRequest.java").exists())
+        assertFalse(File(destDir, "RequestedAmount.java").exists(), "Obsolete wrapper file should not be written")
+        verify(exactly = 0) { sanitizerMock.sanitize(wrapperFile, any()) }
     }
 }

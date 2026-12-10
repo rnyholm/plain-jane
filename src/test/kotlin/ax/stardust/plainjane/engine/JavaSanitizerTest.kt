@@ -159,6 +159,171 @@ class JavaSanitizerTest {
         assertContains(capturedLogs[1], "[Line:")
     }
 
+    @Test
+    fun `should identify unimplemented and mixed AbstractOpenApiSchema wrappers while preserving polymorphic ones`(
+        @TempDir tempDir: File,
+    ) {
+        val primitiveWrapper =
+            createJavaFile(
+                tempDir = tempDir,
+                className = "RequestedAmount",
+                content =
+                    """
+                    package com.example.models;
+                    import java.math.BigDecimal;
+                    import java.util.HashMap;
+                    import java.util.Map;
+                    public class RequestedAmount extends AbstractOpenApiSchema {
+                        public static final Map<String, Class<?>> schemas = new HashMap<String, Class<?>>();
+                        static {
+                            schemas.put("BigDecimal", BigDecimal.class);
+                            schemas.put("String", String.class);
+                        }
+                    }
+                    """.trimIndent(),
+            )
+
+        val displayModel =
+            createJavaFile(
+                tempDir = tempDir,
+                className = "DisplayOutput",
+                content =
+                    """
+                    package com.example.models;
+                    public class DisplayOutput implements MixedDisplayUnion {
+                        private String text;
+                    }
+                    """.trimIndent(),
+            )
+
+        val mixedWrapper =
+            createJavaFile(
+                tempDir = tempDir,
+                className = "MixedDisplayUnion",
+                content =
+                    """
+                    package com.example.models;
+                    import java.util.HashMap;
+                    import java.util.List;
+                    import java.util.Map;
+                    public class MixedDisplayUnion extends AbstractOpenApiSchema {
+                        public static final Map<String, Class<?>> schemas = new HashMap<String, Class<?>>();
+                        static {
+                            schemas.put("DisplayOutput", DisplayOutput.class);
+                            schemas.put("List<DisplayOutput>", List.class);
+                        }
+                    }
+                    """.trimIndent(),
+            )
+
+        val catModel =
+            createJavaFile(
+                tempDir = tempDir,
+                className = "Cat",
+                content =
+                    """
+                    package com.example.models;
+                    public class Cat implements Animal {
+                        private Boolean meows;
+                    }
+                    """.trimIndent(),
+            )
+
+        val dogModel =
+            createJavaFile(
+                tempDir = tempDir,
+                className = "Dog",
+                content =
+                    """
+                    package com.example.models;
+                    public class Dog implements Animal {
+                        private Boolean barks;
+                    }
+                    """.trimIndent(),
+            )
+
+        val animalWrapper =
+            createJavaFile(
+                tempDir = tempDir,
+                className = "Animal",
+                content =
+                    """
+                    package com.example.models;
+                    import java.util.HashMap;
+                    import java.util.Map;
+                    public class Animal extends AbstractOpenApiSchema {
+                        public static final Map<String, Class<?>> schemas = new HashMap<String, Class<?>>();
+                        static {
+                            schemas.put("Cat", Cat.class);
+                            schemas.put("Dog", Dog.class);
+                        }
+                    }
+                    """.trimIndent(),
+            )
+
+        val sanitizer = JavaSanitizer(runtimeOptions = RuntimeOptions(debug = false), log = logger)
+        val obsolete =
+            sanitizer.findObsoleteWrappers(
+                listOf(primitiveWrapper, displayModel, mixedWrapper, catModel, dogModel, animalWrapper),
+            )
+
+        assertEquals(setOf("RequestedAmount", "MixedDisplayUnion"), obsolete)
+    }
+
+    @Test
+    fun `should replace obsolete wrapper references with Object and clean up inheritance and imports`(
+        @TempDir tempDir: File,
+    ) {
+        val obsoleteWrappers = setOf("RTRAmountsReqRequestedAmount", "MixedDisplayUnion")
+
+        val paymentCode =
+            """
+            package com.example.models;
+            
+            import com.example.models.RTRAmountsReqRequestedAmount;
+            import java.util.ArrayList;
+            import java.util.List;
+            
+            public class PaymentRequest implements MixedDisplayUnion {
+                private RTRAmountsReqRequestedAmount requestedAmount;
+                private List<RTRAmountsReqRequestedAmount> history = new ArrayList<>();
+                
+                public PaymentRequest requestedAmount(RTRAmountsReqRequestedAmount requestedAmount) {
+                    this.requestedAmount = requestedAmount;
+                    return this;
+                }
+                
+                public RTRAmountsReqRequestedAmount getRequestedAmount() {
+                    return requestedAmount;
+                }
+                
+                public void setRequestedAmount(RTRAmountsReqRequestedAmount requestedAmount) {
+                    this.requestedAmount = requestedAmount;
+                }
+                
+                public List<RTRAmountsReqRequestedAmount> getHistory() {
+                    return history;
+                }
+            }
+            """.trimIndent()
+
+        val file = createJavaFile(tempDir = tempDir, className = "PaymentRequest", content = paymentCode)
+        val sanitizer = JavaSanitizer(runtimeOptions = RuntimeOptions(debug = false), log = logger)
+
+        val result = sanitizer.sanitize(file = file, obsoleteWrappers = obsoleteWrappers)
+
+        assertTrue(result.isSanitized)
+        assertFalse(result.code.contains("RTRAmountsReqRequestedAmount"))
+        assertFalse(result.code.contains("MixedDisplayUnion"))
+        assertContains(result.code, "public class PaymentRequest {")
+        assertContains(result.code, "private Object requestedAmount;")
+        assertContains(result.code, "private List<Object> history = new ArrayList<>();")
+        assertContains(result.code, "public PaymentRequest requestedAmount(Object requestedAmount)")
+        assertContains(result.code, "public Object getRequestedAmount()")
+        assertContains(result.code, "public void setRequestedAmount(Object requestedAmount)")
+        assertContains(result.code, "public List<Object> getHistory()")
+    }
+
     private fun createJavaFile(
         tempDir: File,
         className: String,

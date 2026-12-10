@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * AST sanitization, header injection, file moving, and finally generating extra project files.
  *
  * @property workspace Initializes and prepares the directory structure.
- * @property engine The underlying OpenAPI generator engine that produces the raw models.
+ * @property engine The underlying OpenAPI Generator engine that produces the raw models.
  * @property sanitizer Parses and cleans the raw Java code (removes framework annotations etc.).
  * @property headerInjector Injects the Plain Jane metadata header into the sanitized files.
  * @property extrasGenerator Generates additional project files like `pom.xml` and `README.md`.
@@ -62,13 +62,17 @@ class ModelOrchestrator(
 
         log("${UI.SOAP} Sanitizing and moving models...")
 
+        // identify and exclude obsolete oneOf/anyOf wrapper interfaces before processing
+        val obsoleteWrappers = sanitizer.findObsoleteWrappers(engine.generatedJavaFiles)
+        val modelFiles = engine.generatedJavaFiles.filterNot { it.nameWithoutExtension in obsoleteWrappers }
+
         // we handle the sanitization and file writing in parallel hence the need for thread safety
         val sanitizedCount = AtomicInteger(0)
         val failedCount = AtomicInteger(0)
 
-        engine.generatedJavaFiles.parallelStream().forEach { file ->
+        modelFiles.parallelStream().forEach { file ->
             // sanitize the generated code and inject header if sanitization was successful
-            val sanitationResult = sanitizer.sanitize(file)
+            val sanitationResult = sanitizer.sanitize(file = file, obsoleteWrappers = obsoleteWrappers)
             val finalCode =
                 if (sanitationResult.isSanitized) {
                     headerInjector.inject(
@@ -94,7 +98,7 @@ class ModelOrchestrator(
         extrasGenerator.generate(apiTitle = engine.apiTitle, apiVersion = engine.apiVersion)
 
         return Result(
-            totalCount = engine.generatedJavaFiles.size,
+            totalCount = modelFiles.size,
             sanitizedCount = sanitizedCount.get(),
             failedCount = failedCount.get(),
         )

@@ -39,6 +39,22 @@ components:
             $ref: '#/components/schemas/Tag'
         metadata:
           $ref: '#/components/schemas/CustomTags'
+        requestedAmount:
+          $ref: '#/components/schemas/RequestedAmount'
+        displayOutput:
+          $ref: '#/components/schemas/DisplayOutput'
+
+    RequestedAmount:
+      anyOf:
+        - type: number
+        - type: string
+
+    DisplayOutput:
+      oneOf:
+        - $ref: '#/components/schemas/Tag'
+        - type: array
+          items:
+            $ref: '#/components/schemas/Tag'
 
     Tag:
       type: object

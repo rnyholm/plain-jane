@@ -57,10 +57,16 @@ class PlainJaneE2ETest {
         val petFile = File(expectedModelDir, "Pet.java")
         val customTagsFile = File(expectedModelDir, "CustomTags.java")
         val animalFile = File(expectedModelDir, "Animal.java")
+        val tagFile = File(expectedModelDir, "Tag.java")
+        val requestedAmountFile = File(expectedModelDir, "RequestedAmount.java")
+        val displayOutputFile = File(expectedModelDir, "DisplayOutput.java")
 
         assertTrue(petFile.exists(), "Pet.java should exist")
         assertTrue(customTagsFile.exists(), "CustomTags.java should exist")
         assertTrue(animalFile.exists(), "Animal.java should exist")
+        assertTrue(tagFile.exists(), "Tag.java should exist")
+        assertFalse(requestedAmountFile.exists(), "Primitive anyOf wrapper RequestedAmount.java should be skipped")
+        assertFalse(displayOutputFile.exists(), "Mixed object/array oneOf wrapper DisplayOutput.java should be skipped")
 
         val petCode = petFile.readText()
 
@@ -97,6 +103,11 @@ class PlainJaneE2ETest {
         val animalCode = animalFile.readText()
         assertTrue(animalCode.contains("public interface Animal"), "Polymorphic base class was not converted to interface")
         assertFalse(animalCode.contains("AbstractOpenApiSchema"), "AbstractOpenApiSchema inheritance was not removed")
+
+        // verify primitive/mixed oneOf & anyOf wrappers fell back to Object cleanly
+        assertContains(petCode, "private Object requestedAmount;")
+        assertContains(petCode, "private Object displayOutput;")
+        assertFalse(tagFile.readText().contains("DisplayOutput"), "Obsolete oneOf interface was not removed from Tag implements list")
 
         // compile the code programmatically
         val allJavaFiles = expectedModelDir.listFiles { _, name -> name.endsWith(".java") }?.toList() ?: emptyList()

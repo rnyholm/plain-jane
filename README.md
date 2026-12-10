@@ -98,7 +98,7 @@ Plain Jane's primary goal is to generate 100% pure Java code without framework-s
 
 Because of this strict "Zero Dependencies" rule, she does not dictate how you serialize or deserialize your data.
 * **Dates/Times:** Ensure your JSON mapper is configured to handle `java.time` objects (e.g., registering `JavaTimeModule` in Jackson).
-* **Polymorphism (`oneOf`/`anyOf`):** Plain Jane generates the correct class hierarchies, but she strips out the engine's default static discriminator blocks to avoid forcing external library dependencies. You must configure your JSON mapper (e.g., via Jackson Mixins or Gson Runtime Adapters) to handle subtype mapping manually.
+* **Polymorphism (`oneOf`/`anyOf`):** Plain Jane generates clean marker interfaces and class hierarchies when all branches are generated object models, while primitive, array, or mixed unions (e.g. `string | number` or `Model | List<Model>`) automatically fall back to `Object` without generating empty wrapper interfaces. For polymorphic object interfaces, you must configure your JSON mapper (e.g., via Jackson Mixins or Gson Runtime Adapters) to handle subtype mapping manually.
 
 ## ⚖️ Acknowledgments
 **Test Data:** The automated stress-testing suite for Plain Jane utilizes the [Stripe OpenAPI Specification](https://github.com/stripe/openapi), which is graciously provided by Stripe, Inc. under the MIT License.

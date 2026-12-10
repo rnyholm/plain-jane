@@ -167,7 +167,8 @@ class ExtrasGenerator(
             Because Plain Jane generates pure Java, she does not dictate how you serialize or deserialize your data. 
 
             If your OpenAPI specification uses polymorphism (e.g., `oneOf`, `anyOf`, or `discriminator`), Plain Jane will 
-            generate the correct class hierarchy (inheritance). However, **you must configure your JSON mapper** 
+            generate the correct class hierarchy (inheritance) when all branches are object models, and fall back to `Object` 
+            for primitive, array, or mixed unions. For polymorphic interfaces, **you must configure your JSON mapper** 
             (such as Jackson Subtypes/Mixins or Gson runtime adapters) to handle the subtype mapping manually. 
             Plain Jane provides the clean POJOs, but you own the parsing logic!
             
